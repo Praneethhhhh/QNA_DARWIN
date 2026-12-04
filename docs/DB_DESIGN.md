@@ -15,5 +15,5 @@ Derive retrieval passages and the BM25 index from the current source on demand. 
 ## Lifecycle
 
 - Restore a valid version 1 workspace on page load. Start fresh if the saved state is invalid or incompatible. If storage is blocked or full, keep the current workspace in memory for the tab session.
-- Replace the persisted source and its question history together after successful ingestion. On failure, retain the previous source. Clear saved session removes the saved workspace and the active in-memory state.
+- Replace the persisted source and its question history together after successful ingestion. On failure, retain the previous source. Synchronize the active workspace across tabs on storage changes. Use Web Locks where supported to serialize writes. Clearing removes both saved and active state, and late answers cannot recreate the cleared session.
 - Data stays available in the same browser and origin until the user clears it or browser storage is removed. Asking a question sends the query and selected passages to Groq. The app has no server-side history to recover or synchronize across browsers.

@@ -1,24 +1,45 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { isSource, MAX_FILE, MAX_QUESTION, NOT_FOUND, record, webUrl, type Answer, type Citation, type Source } from "../lib/source.ts";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { isSource, MAX_FILE, MAX_QUESTION, MAX_WEB_URL, NOT_FOUND, record, webUrl, type Answer, type Citation, type Evidence, type Source } from "../lib/source.ts";
 
 const example = "https://www.iana.org/domains/reserved";
 const storageKey = "sourcelens.workspace.v1";
 type Turn = { id: string; sourceId: string; question: string; result: Answer };
+type Workspace = { source: Source; turns: Turn[] };
 
-function loadWorkspace(): { source: Source; turns: Turn[] } | null {
-  const raw = localStorage.getItem(storageKey);
-  const data: unknown = raw ? JSON.parse(raw) : null;
+function isEvidence(value: unknown, source: Source): value is Evidence {
+  return record(value) && typeof value.quote === "string" && record(value.citation)
+    && value.citation.kind === source.kind && typeof value.citation.title === "string"
+    && (source.kind !== "web" || value.citation.url === source.url);
+}
+
+function sameSource(previous: Source, next: Source) {
+  if (previous.kind !== next.kind) return false;
+  if (next.kind === "web") return previous.url === next.url;
+  return previous.title === next.title && previous.sections.length === next.sections.length &&
+    previous.sections.every((section, i) => section.page === next.sections[i].page && section.startLine === next.sections[i].startLine && section.text === next.sections[i].text);
+}
+
+function readWorkspace(): Workspace | null | undefined {
+  let raw: string | null;
+  try { raw = localStorage.getItem(storageKey); } catch { return undefined; }
+  let data: unknown;
+  try { data = raw ? JSON.parse(raw) : null; } catch { return null; }
   if (!record(data) || data.version !== 1 || !isSource(data.source)) return null;
   const source = data.source;
   const turns = Array.isArray(data.turns) ? data.turns.filter((turn): turn is Turn => {
     if (!record(turn) || typeof turn.id !== "string" || typeof turn.question !== "string" || turn.sourceId !== source.id || !record(turn.result)) return false;
     if (turn.result.status === "not_found") return turn.result.message === NOT_FOUND;
-    return turn.result.status === "answered" && typeof turn.result.quote === "string" && record(turn.result.citation)
-      && turn.result.citation.kind === source.kind && turn.result.citation.title === source.title;
+    const details = turn.result.details;
+    return turn.result.status === "answered" && isEvidence(turn.result, source)
+      && (details === undefined || (Array.isArray(details) && details.every((detail) => isEvidence(detail, source))));
   }).slice(-20) : [];
   return { source, turns };
+}
+
+function withWorkspaceLock<T>(action: () => T): Promise<T> {
+  return navigator.locks ? navigator.locks.request(storageKey, action) : Promise.resolve(action());
 }
 
 async function post<T>(path: string, body: FormData | object): Promise<T> {
@@ -46,60 +67,111 @@ function CitationLabel({ citation }: { citation: Citation }) {
   </figcaption>;
 }
 
+function EvidenceQuote({ evidence }: { evidence: Evidence }) {
+  return <figure><blockquote>{evidence.quote}</blockquote><CitationLabel citation={evidence.citation} /></figure>;
+}
+
 export default function Home() {
   const [mode, setMode] = useState<"url" | "file">("url");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [source, setSource] = useState<Source | null>(null);
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const workspaceRef = useRef<Workspace | null>(null);
+  const storageUnavailable = useRef(false);
+  const sourceRevision = useRef(0);
+  const source = workspace?.source ?? null;
+  const turns = workspace?.turns ?? [];
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState<"source" | "answer" | null>(null);
   const [sourceError, setSourceError] = useState("");
+  const [sourceNotice, setSourceNotice] = useState("");
   const [answerError, setAnswerError] = useState("");
-  const [ready, setReady] = useState(false);
-
+  const questionField = useRef<HTMLTextAreaElement>(null);
+  const restoreQuestionFocus = useRef(false);
+  const questionTooLong = question.length > MAX_QUESTION;
   useEffect(() => {
-    try {
-      const saved = loadWorkspace();
-      if (saved) {
-        setSource(saved.source);
-        setTurns(saved.turns);
+    const initial = readWorkspace();
+    workspaceRef.current = initial ?? null;
+    setWorkspace(initial ?? null);
+    setUrl(initial?.source.url ?? "");
+
+    function syncWorkspace(event: StorageEvent) {
+      if (event.storageArea !== localStorage || (event.key !== null && event.key !== storageKey)) return;
+      const next = readWorkspace();
+      if (next === undefined) return;
+      if (workspaceRef.current?.source.id !== next?.source.id) {
+        sourceRevision.current++;
+        setMode("url");
+        setUrl(next?.source.url ?? "");
+        setFile(null);
+        setQuestion("");
+        setAnswerError("");
+        setSourceError("");
+        setSourceNotice("");
       }
-    } catch {
-      // A restricted or invalid browser store leaves the session in memory.
+      storageUnavailable.current = false;
+      workspaceRef.current = next;
+      setWorkspace(next);
     }
-    setReady(true);
+    window.addEventListener("storage", syncWorkspace);
+    return () => window.removeEventListener("storage", syncWorkspace);
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
-    try {
-      if (source) localStorage.setItem(storageKey, JSON.stringify({ version: 1, source, turns }));
-      else localStorage.removeItem(storageKey);
-    } catch {
-      // Storage can be unavailable or full.
+    if (!loading && restoreQuestionFocus.current) {
+      restoreQuestionFocus.current = false;
+      questionField.current?.focus();
     }
-  }, [ready, source, turns]);
+  }, [loading]);
+
+  function latestWorkspace() {
+    const saved = storageUnavailable.current ? undefined : readWorkspace();
+    return saved === undefined ? workspaceRef.current : saved;
+  }
+
+  function saveWorkspace(next: Workspace | null) {
+    workspaceRef.current = next;
+    setWorkspace(next);
+    try {
+      if (next) localStorage.setItem(storageKey, JSON.stringify({ version: 1, ...next }));
+      else localStorage.removeItem(storageKey);
+      storageUnavailable.current = false;
+    } catch {
+      storageUnavailable.current = true;
+    }
+  }
 
   async function ingest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (loading) return;
     setSourceError("");
+    setSourceNotice("");
     if (mode === "file" && (!file || file.size > MAX_FILE)) {
       setSourceError(file ? "Choose a file of 4 MB or less." : "Choose a TXT or PDF file.");
       return;
     }
     const body = new FormData();
     if (file) body.set("file", file);
+    const revision = sourceRevision.current;
+    const previousId = workspaceRef.current?.source.id;
     setLoading("source");
     try {
       const result = await post<{ source: Source }>("/api/ingest", mode === "file" ? body : { url });
-      setSource(result.source);
-      setTurns([]);
-      setQuestion("");
-      setAnswerError("");
+      await withWorkspaceLock(() => {
+        const latest = latestWorkspace();
+        if (sourceRevision.current !== revision || latest?.source.id !== previousId) return;
+        if (latest && sameSource(latest.source, result.source)) {
+          saveWorkspace({ source: { ...result.source, id: latest.source.id }, turns: latest.turns });
+          setSourceNotice("Source refreshed. Your question history was kept.");
+          return;
+        }
+        sourceRevision.current++;
+        saveWorkspace({ source: result.source, turns: [] });
+        setQuestion("");
+        setAnswerError("");
+      });
     } catch (error) {
-      setSourceError(error instanceof Error ? error.message : "Could not load the source.");
+      if (sourceRevision.current === revision) setSourceError(error instanceof Error ? error.message : "Could not load the source.");
     } finally {
       setLoading(null);
     }
@@ -108,28 +180,36 @@ export default function Home() {
   async function ask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const query = question.trim();
-    if (!source || !query || loading) return;
+    if (!source || !query || questionTooLong || loading) return;
+    const revision = sourceRevision.current;
     setLoading("answer");
     setAnswerError("");
     try {
       const result = await post<Answer>("/api/ask", { source, question: query });
-      setTurns((previous) => [...previous, { id: crypto.randomUUID(), sourceId: source.id, question: query, result }].slice(-20));
-      setQuestion("");
+      await withWorkspaceLock(() => {
+        const latest = latestWorkspace();
+        if (sourceRevision.current !== revision || latest?.source.id !== source.id) return;
+        const turn = { id: crypto.randomUUID(), sourceId: source.id, question: query, result };
+        saveWorkspace({ source, turns: [...latest.turns, turn].slice(-20) });
+        setQuestion("");
+      });
     } catch (error) {
-      setAnswerError(error instanceof Error ? error.message : "Could not answer the question.");
+      if (sourceRevision.current === revision) setAnswerError(error instanceof Error ? error.message : "Could not answer the question.");
     } finally {
+      if (sourceRevision.current === revision) restoreQuestionFocus.current = true;
       setLoading(null);
     }
   }
 
-  function clear() {
+  async function clear() {
+    sourceRevision.current++;
+    await withWorkspaceLock(() => saveWorkspace(null));
     setMode("url");
-    setSource(null);
-    setTurns([]);
     setQuestion("");
     setUrl("");
     setFile(null);
     setSourceError("");
+    setSourceNotice("");
     setAnswerError("");
   }
 
@@ -151,14 +231,15 @@ export default function Home() {
           <form onSubmit={ingest}>
             {mode === "url" ? <>
               <label htmlFor="url">Public webpage URL</label>
-              <input id="url" type="url" placeholder="https://example.com/article" value={url} onChange={(event) => setUrl(event.target.value)} required maxLength={2048} />
-              <button type="button" className="quiet example" onClick={() => setUrl(example)} disabled={Boolean(loading)}>Use an example URL</button>
+              <input id="url" type="url" placeholder="https://example.com/article" value={url} onChange={(event) => { setUrl(event.target.value); setSourceError(""); setSourceNotice(""); }} required maxLength={MAX_WEB_URL} disabled={loading === "source"} />
+              <button type="button" className="quiet example" onClick={() => { setUrl(example); setSourceError(""); setSourceNotice(""); }} disabled={Boolean(loading)}>Use an example URL</button>
             </> : <>
               <label htmlFor="file">Upload a document</label>
-              <input id="file" type="file" accept=".txt,.pdf,text/plain,application/pdf" onChange={(event) => setFile(event.target.files?.[0] ?? null)} required />
-              <p className="hint">TXT or text-based PDF, up to 4 MB.</p>
+              <input id="file" type="file" accept=".txt,.pdf,text/plain,application/pdf" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setSourceError(""); setSourceNotice(""); }} required disabled={loading === "source"} />
+              <p className="hint">TXT or text-based PDF, up to 4 MB and 150,000 extracted characters. PDFs can have up to 100 pages.</p>
             </>}
             {sourceError && <p role="alert" className="error">{sourceError}</p>}
+            {sourceNotice && <p role="status" className="hint">{sourceNotice}</p>}
             <button className="primary load" disabled={Boolean(loading)} type="submit">{loading === "source" ? "Loading source…" : "Load source"}</button>
           </form>
           {source && <div className="active-source">
@@ -172,10 +253,13 @@ export default function Home() {
           <h2 id="question-heading">Ask a question</h2>
           <form onSubmit={ask}>
             <label className="sr-only" htmlFor="question">Your question</label>
-            <textarea id="question" rows={3} maxLength={MAX_QUESTION} value={question} onChange={(event) => setQuestion(event.target.value)} placeholder={source ? "What would you like to know?" : "Load a source to start asking questions."} disabled={!source || Boolean(loading)} required />
+            <textarea id="question" ref={questionField} rows={3} aria-describedby="question-limit" aria-invalid={questionTooLong} value={question} onChange={(event) => setQuestion(event.target.value)} placeholder={source ? "What would you like to know?" : "Load a source to start asking questions."} disabled={!source || Boolean(loading)} required />
             <div className="ask-actions">
-              <p className="hint">Relevant excerpts are sent to Groq.</p>
-              <button type="submit" className="primary" disabled={!source || !question.trim() || Boolean(loading)}>{loading === "answer" ? "Checking source…" : "Ask question"}</button>
+              <div>
+                <p className="hint">Relevant excerpts are sent to Groq.</p>
+                <p id="question-limit" className={questionTooLong ? "error" : "hint"}>{question.length}/{MAX_QUESTION} characters{questionTooLong ? " · Shorten your question to submit." : ""}</p>
+              </div>
+              <button type="submit" className="primary" disabled={!source || !question.trim() || questionTooLong || Boolean(loading)}>{loading === "answer" ? "Checking source…" : "Ask question"}</button>
             </div>
             {answerError && <p role="alert" className="error">{answerError}</p>}
           </form>
@@ -183,7 +267,13 @@ export default function Home() {
             {turns.length === 0 && <p className="empty">{loading === "answer" ? "Looking for a supporting passage…" : "Your answers and citations will appear here."}</p>}
             {[...turns].reverse().map(({ id, question: asked, result }) => <article key={id} className="turn">
               <h3>{asked}</h3>
-              {result.status === "answered" ? <figure><blockquote>{result.quote}</blockquote><CitationLabel citation={result.citation} /></figure>
+              {result.status === "answered" ? <>
+                <EvidenceQuote evidence={result} />
+                {result.details?.length ? <div className="evidence-details">
+                  <h4>More from the source</h4>
+                  {result.details.map((detail) => <EvidenceQuote key={detail.quote} evidence={detail} />)}
+                </div> : null}
+              </>
                 : <p className="abstain">{result.message}</p>}
             </article>)}
           </div>

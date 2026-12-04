@@ -9,7 +9,7 @@ The Next.js Node.js route handlers accept same-origin requests. Both routes retu
 | `application/json` | `{ "url": "https://www.iana.org/domains/reserved" }` |
 | `multipart/form-data` | One field named `file` containing a `.txt` or `.pdf` file |
 
-Return `200` with `{ source }`. The source contains a generated ID, kind, display title, final public URL for web sources, and ordered sections with extracted text and location metadata. Validate type and size before parsing when the request metadata permits it, and enforce the actual file and extraction limits during processing.
+Return `200` with `{ source }`. The source contains a generated ID, kind, display title, final public URL for web sources, and ordered sections with extracted text and location metadata. Check declared multipart size when provided, enforce the same cap while streaming the body before parsing it, and then enforce file and extracted-text limits.
 
 ## `POST /api/ask`
 
@@ -27,6 +27,8 @@ Return one of the following `200` results.
 
 An answered citation includes `kind` and `title`, plus `url` for a webpage, `page` for a PDF, or `startLine` and `endLine` for TXT. A webpage citation may include a section heading. The application derives these fields from the matched candidate and source location.
 
+For broader questions, an answered response may also include `details`, an array of up to two independently verified `{ quote, citation }` objects. The primary `quote` and `citation` are always present for answered responses.
+
 ## Error responses
 
 Return `{ "error": { "code": "...", "message": "..." } }` for operational and input failures.
@@ -36,6 +38,8 @@ Return `{ "error": { "code": "...", "message": "..." } }` for operational and in
 | `400` | `INVALID_INPUT`, `INVALID_URL`, `UNSAFE_URL`, `UNSUPPORTED_FILE` |
 | `413` | `SOURCE_TOO_LARGE` |
 | `422` | `SOURCE_BLOCKED`, `SOURCE_UNAVAILABLE`, `SOURCE_UNREADABLE` |
+| `429` | `QA_BUSY`, with `Retry-After` |
+| `502` | `QA_INVALID_RESPONSE` |
 | `503` | `QA_UNAVAILABLE`, `QA_RATE_LIMITED` |
 | `504` | `SOURCE_TIMEOUT`, `QA_TIMEOUT` |
 
