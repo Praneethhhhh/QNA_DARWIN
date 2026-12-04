@@ -146,7 +146,7 @@ export default function Home() {
           <h2 id="source-heading">Source</h2>
           <div className="switcher" aria-label="Source type">
             <button type="button" aria-pressed={mode === "url"} onClick={() => { setMode("url"); setSourceError(""); }} disabled={Boolean(loading)}>Webpage</button>
-            <button type="button" aria-pressed={mode === "file"} onClick={() => { setMode("file"); setFile(null); setSourceError(""); }} disabled={Boolean(loading)}>Document</button>
+            <button type="button" aria-pressed={mode === "file"} onClick={() => { if (mode !== "file") setFile(null); setMode("file"); setSourceError(""); }} disabled={Boolean(loading)}>Document</button>
           </div>
           <form onSubmit={ingest}>
             {mode === "url" ? <>
