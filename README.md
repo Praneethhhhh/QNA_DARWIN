@@ -35,7 +35,7 @@ npm run build
 | [Northstar Support Guide](examples/northstar-support.txt) | When is the Northstar support desk open? | Monday through Friday, 09:00 to 17:00 UTC, cited to line 3. |
 | [Northstar Operations Handbook](examples/northstar-handbook.pdf) | How long does the standard Northstar maintenance window last? | 45 minutes, cited to page 2. |
 
-Local verification passed nine automated tests, covering HTML and file extraction, unsafe destinations, malformed inputs, citation verification, provider errors, instruction-like source text, and source isolation. The live Groq check returned the expected IANA answer and abstention and the expected PDF answer.
+Local verification passed ten automated tests, covering HTML and file extraction, unsafe destinations, malformed inputs, citation verification, provider errors, instruction-like source text, source isolation, and a Wikipedia retrieval regression. Live Groq checks returned the expected IANA answer and abstention, the expected PDF answer, and a cited answer to the MS Dhoni birth-date question.
 
 For a two-minute walkthrough, load the IANA page, ask the RFC question, and show its exact quote and citation. Ask the registration-year question to show abstention. If time remains, upload the PDF and show the page 2 citation. Explain that retrieval narrows the evidence and quote validation grounds the displayed text.
 
