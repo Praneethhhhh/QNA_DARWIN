@@ -70,7 +70,7 @@ async function extractPdf(bytes: Uint8Array, title: string): Promise<Source> {
       if (!sections.length) throw new AppError(422, "SOURCE_UNREADABLE", "This PDF has no selectable text. Upload a text-based PDF or a TXT file.");
       return source({ kind: "pdf", title, sections });
     } finally {
-      await pdf.destroy();
+      await pdf.loadingTask.destroy();
     }
   } catch (error) {
     if (error instanceof AppError) throw error;

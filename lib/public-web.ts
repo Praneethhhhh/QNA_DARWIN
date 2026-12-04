@@ -1,5 +1,5 @@
 import { lookup } from "node:dns";
-import { request as httpRequest } from "node:http";
+import { request as httpRequest, type RequestOptions } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import ipaddr from "ipaddr.js";
@@ -23,7 +23,7 @@ function requestPage(url: URL, signal: AbortSignal): Promise<{ location: string 
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   if (isIP(hostname) && !isPublicAddress(hostname)) throw unsafeUrl();
   return new Promise((resolve, reject) => {
-    const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(url, {
+    const options: RequestOptions & { autoSelectFamily: false } = {
       signal,
       agent: false,
       autoSelectFamily: false,
@@ -39,7 +39,8 @@ function requestPage(url: URL, signal: AbortSignal): Promise<{ location: string 
           callback(null, target.address, target.family);
         });
       },
-    }, (response) => {
+    };
+    const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(url, options, (response) => {
       const status = response.statusCode ?? 0;
       const fail = (error: AppError) => { reject(error); response.destroy(); };
       response.on("error", reject);
