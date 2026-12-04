@@ -8,9 +8,17 @@ SourceLens answers questions about a public webpage or an uploaded TXT or PDF. E
 
 1. Select **Use an example URL**, then **Load source**.
 2. Ask “Which RFCs describe the example domains?” The answer should cite RFC 2606 and RFC 6761.
-3. To try an upload, use the [sample TXT](examples/northstar-support.txt) or [sample PDF](examples/northstar-handbook.pdf).
+3. To try a document, select **Document**, upload the [sample TXT](examples/northstar-support.txt), and choose **Load source**. Ask “When is the support desk open?” The answer should quote the weekday hours and cite line 3.
 
-SourceLens uses one source at a time. Documents can be up to 4 MB and 150,000 extracted characters. PDFs must contain selectable text and can have up to 100 pages. SourceLens sends your question, the source title, and relevant excerpts to Groq. **Clear saved session** removes the source and question history from your browser.
+## Supported sources
+
+| Source | Citation | Input requirements |
+| --- | --- | --- |
+| Webpage | Page link and section heading when available | Public HTML page |
+| TXT | Line number or range | UTF-8 text |
+| PDF | Page number | Selectable text, up to 100 pages. Try the [sample PDF](examples/northstar-handbook.pdf). |
+
+Uploads support up to 4 MB per file and 150,000 extracted characters. SourceLens works with one source at a time and sends your question, the source title, and relevant excerpts to Groq. Use **Clear saved session** to remove the saved source and question history from your browser.
 
 ## Run locally
 
@@ -26,4 +34,10 @@ npm run typecheck
 npm run build
 ```
 
-[System design](docs/SYSTEM_DESIGN.md) · [API reference](docs/API_DESIGN.md)
+## Project documentation
+
+- [Product requirements](docs/PRD.md)
+- [Technology stack](docs/TECH_STACK.md)
+- [System design](docs/SYSTEM_DESIGN.md)
+- [API reference](docs/API_DESIGN.md)
+- [Data storage design](docs/DB_DESIGN.md)
