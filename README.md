@@ -1,6 +1,6 @@
 # SourceLens
 
-[Open the live demo](https://qna-darwin.vercel.app/)
+[Open the Video](https://drive.google.com/file/d/159e8FIj9tiCX8A952wyelkh9fzBgyaUM/view?usp=sharing)
 
 SourceLens answers questions about a public webpage or an uploaded TXT or PDF. Each answer quotes the source and cites the webpage, PDF page, or TXT lines. If the source lacks an answer, SourceLens says `Not found in the provided source`.
 
