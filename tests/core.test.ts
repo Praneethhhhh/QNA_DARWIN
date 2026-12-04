@@ -53,6 +53,29 @@ test("retrieves the support passage and verifies a quote with its exact TXT loca
   });
 });
 
+test("finds biography evidence when reference titles repeat the subject's name", () => {
+  const biography: Source = {
+    id: "long-biography",
+    title: "MS Dhoni - Wikipedia",
+    kind: "web",
+    url: "https://en.wikipedia.org/wiki/MS_Dhoni",
+    sections: [
+      { id: "intro", text: "Mahendra Singh Dhoni (born 7 July 1981) was an Indian cricketer." },
+      ...Array.from({ length: 8 }, (_, index) => ({
+        id: `ref-${index}`,
+        heading: "References",
+        text: `MS Dhoni career profile, reference ${index + 1}. The archive date for this MS Dhoni profile was July 2025.`,
+      })),
+    ],
+  };
+  const retrieved = retrieve(biography, "whats the date of birth oh ms dhoni");
+  assert.equal(retrieved[0].section.id, "intro");
+  assert.equal(verifyEvidence(biography, retrieved, {
+    answerable: true, chunkId: retrieved[0].id, quote: "Mahendra Singh Dhoni (born 7 July 1981)",
+  }).status, "answered");
+  assert.equal(retrieve(biography, "What archive date do the references list for MS Dhoni?")[0].section.heading, "References");
+});
+
 test("rejects changed text, unknown candidate IDs, and malformed selections", () => {
   const candidates = retrieve(source, question);
   const expected = { status: "not_found", message: NOT_FOUND };

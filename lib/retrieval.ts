@@ -3,12 +3,17 @@ import type { Section, Source } from "./source.ts";
 const CHUNK_SIZE = 900;
 const OVERLAP = 150;
 const TOP_K = 6;
-const STOP = new Set("a an and are as at be by can did do does for from had has have how i in is it of on or that the their this to was were what when where which who why will with would you".split(" "));
+const STOP = new Set("a an and are as at be by can did do does for from had has have how i in is it of on or that the their this to was were what whats when where which who why will with would you".split(" "));
+const BIRTH_TERMS = new Set(["birth", "birthdate", "birthday", "born", "dob"]);
+const REFERENCE_HEADING = /^(?:references|notes|citations|bibliography|works cited|external links|further reading)$/i;
+const REFERENCE_QUESTION = /\b(?:references?|citations?|cite[ds]?|bibliography|sources?|footnotes?|external links|further reading)\b/i;
 
 export type Candidate = { id: string; section: Section; start: number; text: string };
 
 function tokenize(text: string): string[] {
-  return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((token) => !STOP.has(token));
+  return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+    .filter((token) => !STOP.has(token))
+    .map((token) => BIRTH_TERMS.has(token) ? "birth" : token);
 }
 
 export function chunkSource(source: Source): Candidate[] {
@@ -36,6 +41,7 @@ export function chunkSource(source: Source): Candidate[] {
 export function retrieve(source: Source, question: string): Candidate[] {
   const query = [...new Set(tokenize(question))];
   if (!query.length) return [];
+  const prioritizeBody = source.kind === "web" && !REFERENCE_QUESTION.test(question);
   const index = chunkSource(source).map((candidate) => {
     const tokens = tokenize(`${candidate.section.heading ?? ""} ${candidate.text}`);
     const frequency = new Map<string, number>();
@@ -54,6 +60,7 @@ export function retrieve(source: Source, question: string): Candidate[] {
       const count = frequency.get(term) ?? 0;
       return sum + idf * count * 2.2 / (count + lengthFactor);
     }, 0);
-    return { candidate, score };
+    const isReference = prioritizeBody && REFERENCE_HEADING.test(candidate.section.heading ?? "");
+    return { candidate, score: isReference ? score * 0.25 : score };
   }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).slice(0, TOP_K).map(({ candidate }) => candidate);
 }
