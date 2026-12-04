@@ -38,7 +38,10 @@ export function overviewSubject(source: Source, question: string): string | unde
 
 function tokenize(text: string): string[] {
   const normalized = text.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/[’']s\b/g, "")
-    .replace(/\b(?:customer\s+(?:service|support)|(?:support|help)\s+desk)\b/g, "support");
+    .replace(/\b(?:customer\s+(?:service|support)|(?:support|help)\s+desk)\b/g, "support")
+    .replace(/\b(?:servicing|maintenance)\b/g, "maintenance")
+    .replace(/\b(?:lengthy|duration|lasts|long)\b/g, "duration")
+    .replace(/\b(?:routine|standard)\b/g, "standard");
   return (normalized.match(/[\p{L}\p{N}]+/gu) ?? [])
     .filter((token) => !STOP.has(token))
     .map((token) => {
@@ -74,8 +77,12 @@ export function chunkSource(source: Source): Candidate[] {
 export function retrieve(source: Source, question: string): Candidate[] {
   const chunks = chunkSource(source);
   const subject = overviewSubject(source, question);
-  const lead = subject ? chunks.slice(0, 3) : [];
+  const lead = subject ? chunks.slice(0, 2) : [];
+  if (subject && chunks.length > 2) {
+    for (const fraction of [0.35, 0.65, 0.95]) lead.push(chunks[Math.floor((chunks.length - 1) * fraction)]);
+  }
   const query = [...new Set(tokenize(subject ?? question))];
+  if (/\b(?:birthplace|place of birth|where\b.*\bborn)\b/i.test(question)) query.push("birth");
   if (!query.length) return lead;
   const prioritizeBody = source.kind === "web" && !REFERENCE_QUESTION.test(question);
   const index = chunks.map((candidate) => {

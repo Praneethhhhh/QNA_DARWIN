@@ -15,6 +15,30 @@ const source = await extractFile(new File([txt], "northstar-support.txt"));
 const question = "When is the Northstar support desk open?";
 const exactQuote = "The Northstar support desk is open Monday through Friday from 09:00 to 17:00 UTC.";
 
+test("retrieves a paraphrased maintenance duration after a long unrelated introduction", () => {
+  const fact = "The standard maintenance window lasts 45 minutes.";
+  const document = { ...source, sections: [{ id: "manual", text: "Packing instructions for crates. ".repeat(420) + fact, startLine: 1 }] };
+  assert.ok(retrieve(document, "How lengthy is routine servicing?").some(({ text }) => text.includes(fact)));
+});
+
+test("abstains on a compound question when its second part has no evidence", async () => {
+  const old = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = "test-only";
+  try {
+    let calls = 0;
+    const result = await answerQuestion(source, "When is the support desk open, and what is the emergency phone number?", async () => {
+      const selection = ++calls === 1 ? { answerable: true, chunkId: "c1", quote: exactQuote, details: [] }
+        : { answerable: false, chunkId: "", quote: "", details: [] };
+      return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(selection) } }] });
+    });
+    assert.equal(calls, 2);
+    assert.equal(result.status, "not_found");
+  } finally {
+    if (old === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = old;
+  }
+});
+
 test("extracts readable HTML, headings, and removes navigation and scripts", () => {
   const webpage = extractHtml("<title>Help</title><nav>Links</nav><main><h1>Hours</h1><p>We open at noon.</p><script>hidden()</script></main>", "https://example.com/");
   assert.equal(webpage.title, "Help");

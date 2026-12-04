@@ -104,10 +104,9 @@ export default function Home() {
         setMode("url");
         setUrl(next?.source.url ?? "");
         setFile(null);
-        setQuestion("");
         setAnswerError("");
         setSourceError("");
-        setSourceNotice("");
+        setSourceNotice("The active source changed in another tab. Review your draft before sending.");
       }
       storageUnavailable.current = false;
       workspaceRef.current = next;
@@ -190,7 +189,11 @@ export default function Home() {
         const latest = latestWorkspace();
         if (sourceRevision.current !== revision || latest?.source.id !== source.id) return;
         const turn = { id: crypto.randomUUID(), sourceId: source.id, question: query, result };
-        saveWorkspace({ source, turns: [...latest.turns, turn].slice(-20) });
+        if (JSON.stringify(latest.source.sections) !== JSON.stringify(source.sections)) {
+          setAnswerError("The source was refreshed while answering. Submit your question again.");
+          return;
+        }
+        saveWorkspace({ source: latest.source, turns: [...latest.turns, turn].slice(-20) });
         setQuestion("");
       });
     } catch (error) {
