@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { load } from "cheerio";
+import type { AnyNode } from "domhandler";
 import { AppError } from "./http.ts";
 import { MAX_FILE, MAX_PAGES, MAX_TEXT, type Section, type Source } from "./source.ts";
 
@@ -12,14 +13,18 @@ function source(fields: Omit<Source, "id">): Source {
 }
 
 const clean = (text: string) => text.replace(/\s+/g, " ").trim();
+const blockTags = new Set("address article aside blockquote caption dd details div dl dt figcaption figure footer header li main ol p pre section summary table tbody tfoot thead ul".split(" "));
 
 export function extractHtml(html: string, url: string): Source {
   const $ = load(html);
   const title = (clean($("title").first().text()) || new URL(url).hostname).slice(0, 300);
-  $("script,style,header,nav,footer,aside,noscript,svg,form,[role=navigation],[aria-hidden=true],.mw-editsection,.mw-jump-link").remove();
+  $("script,style,nav,noscript,svg,template,form,[role=navigation],[hidden],[aria-hidden=true],.mw-editsection,.mw-jump-link,.navbox,.catlinks").remove();
+  $("[style]").filter((_, element) => /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important)?\s*(?:;|$)/i.test($(element).attr("style") ?? "")).remove();
   const primary = $("main,[role=main]").first();
-  const article = $("article").first();
-  const root = primary.length ? primary : article.length ? article : $("body");
+  const articles = $("article").filter((_, element) => !$(element).parents("article").length);
+  const root = primary.length ? primary : articles.length === 1 ? articles.first() : $("body");
+  const headline = clean(root.find("h1").first().text());
+  if (!primary.length && articles.length !== 1) root.children("footer").remove();
   const sections: Section[] = [];
   let heading: string | undefined;
   let paragraphs: string[] = [];
@@ -27,22 +32,53 @@ export function extractHtml(html: string, url: string): Source {
     if (paragraphs.length) sections.push({ id: `web-${sections.length + 1}`, heading, text: paragraphs.join("\n\n") });
     paragraphs = [];
   };
-  root.find("h1,h2,h3,h4,p,li,blockquote,pre,dt,dd").each((_, element) => {
-    const block = $(element);
-    const text = clean(block.text());
-    if (!text) return;
-    if (/^h[1-4]$/.test(element.tagName) && sections.length < MAX_PAGES - 1) {
-      finishSection();
-      heading = text.slice(0, 300);
-      return;
+  let inline = "";
+  const flush = () => {
+    const text = clean(inline);
+    if (text) paragraphs.push(text);
+    inline = "";
+  };
+
+  function walk(nodes: AnyNode[]) {
+    for (const node of nodes) {
+      if (node.type === "text") {
+        inline += node.data;
+        continue;
+      }
+      if (node.type !== "tag") continue;
+      const tag = node.name;
+      if (tag === "br") {
+        inline += " ";
+      } else if (/^h[1-6]$/.test(tag)) {
+        flush();
+        const text = clean($(node).text());
+        if (!text) continue;
+        if (sections.length < MAX_PAGES - 1) {
+          finishSection();
+          heading = text.slice(0, 300);
+        }
+        paragraphs.push(text);
+      } else if (tag === "tr") {
+        flush();
+        const row = $(node).children("th,td").map((_, cell) => {
+          const field = $(cell);
+          field.find("br").replaceWith(" ");
+          return clean(field.text());
+        }).get().filter(Boolean);
+        if (row.length) paragraphs.push(row.join(" "));
+      } else {
+        if (blockTags.has(tag)) flush();
+        walk(node.children);
+        if (blockTags.has(tag)) flush();
+      }
     }
-    if (!block.parentsUntil(root, "p,li,blockquote,pre,dt,dd").length) paragraphs.push(text);
-  });
+  }
+
+  walk(root.contents().toArray());
+  flush();
   finishSection();
-  const plain = clean(root.text());
-  if (!sections.length && plain.length >= 30) sections.push({ id: "web-1", text: plain });
   if (!sections.length) throw new AppError(422, "SOURCE_UNREADABLE", "No readable page text was found. Try another URL or upload a document.");
-  return source({ kind: "web", title, url, sections });
+  return source({ kind: "web", title, url, headline: headline && headline.length <= 300 ? headline : undefined, sections });
 }
 
 function extractText(bytes: Uint8Array, title: string): Source {
