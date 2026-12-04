@@ -77,12 +77,14 @@ export function chunkSource(source: Source): Candidate[] {
 export function retrieve(source: Source, question: string): Candidate[] {
   const chunks = chunkSource(source);
   const subject = overviewSubject(source, question);
-  const lead = subject ? chunks.slice(0, 2) : [];
+  const productQuestion = /\b(?:what (?:do|does) .+ (?:sell|offer|provide|do)|what is (?:this|the) company about|what (?:products?|services?))\b/i.test(question);
+  const lead = subject || productQuestion ? chunks.slice(0, 2) : [];
   if (subject && chunks.length > 2) {
     for (const fraction of [0.35, 0.65, 0.95]) lead.push(chunks[Math.floor((chunks.length - 1) * fraction)]);
   }
   const query = [...new Set(tokenize(subject ?? question))];
   if (/\b(?:birthplace|place of birth|where\b.*\bborn)\b/i.test(question)) query.push("birth");
+  if (productQuestion) query.push(...tokenize("product platform software services solutions offers provides"));
   if (!query.length) return lead;
   const prioritizeBody = source.kind === "web" && !REFERENCE_QUESTION.test(question);
   const index = chunks.map((candidate) => {

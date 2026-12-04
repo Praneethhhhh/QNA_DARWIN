@@ -10,7 +10,7 @@ export type Section = { id: string; text: string; page?: number; startLine?: num
 export type Source = { id: string; title: string; kind: SourceKind; url?: string; headline?: string; sections: Section[] };
 export type Citation = { kind: SourceKind; title: string; url?: string; page?: number; heading?: string; startLine?: number; endLine?: number };
 export type Evidence = { quote: string; citation: Citation };
-export type Answer = ({ status: "answered"; details?: Evidence[] } & Evidence) | { status: "not_found"; message: typeof NOT_FOUND };
+export type Answer = ({ status: "answered"; answer?: string; details?: Evidence[] } & Evidence) | { status: "not_found"; message: typeof NOT_FOUND };
 
 export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

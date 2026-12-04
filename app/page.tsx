@@ -32,7 +32,7 @@ function readWorkspace(): Workspace | null | undefined {
     if (!record(turn) || typeof turn.id !== "string" || typeof turn.question !== "string" || turn.sourceId !== source.id || !record(turn.result)) return false;
     if (turn.result.status === "not_found") return turn.result.message === NOT_FOUND;
     const details = turn.result.details;
-    return turn.result.status === "answered" && isEvidence(turn.result, source)
+    return turn.result.status === "answered" && (turn.result.answer === undefined || typeof turn.result.answer === "string") && isEvidence(turn.result, source)
       && (details === undefined || (Array.isArray(details) && details.every((detail) => isEvidence(detail, source))));
   }).slice(-20) : [];
   return { source, turns };
@@ -271,6 +271,8 @@ export default function Home() {
             {[...turns].reverse().map(({ id, question: asked, result }) => <article key={id} className="turn">
               <h3>{asked}</h3>
               {result.status === "answered" ? <>
+                {result.answer && <p>{result.answer}</p>}
+                <h4>Supporting evidence</h4>
                 <EvidenceQuote evidence={result} />
                 {result.details?.length ? <div className="evidence-details">
                   <h4>More from the source</h4>

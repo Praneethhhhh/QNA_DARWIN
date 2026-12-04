@@ -27,7 +27,7 @@ test("abstains on a compound question when its second part has no evidence", asy
   try {
     let calls = 0;
     const result = await answerQuestion(source, "When is the support desk open, and what is the emergency phone number?", async () => {
-      const selection = ++calls === 1 ? { answerable: true, chunkId: "c1", quote: exactQuote, details: [] }
+      const selection = ++calls === 1 ? { answerable: true, answer: "45 minutes.", chunkId: "c1", quote: exactQuote, details: [] }
         : { answerable: false, chunkId: "", quote: "", details: [] };
       return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(selection) } }] });
     });
@@ -220,11 +220,12 @@ test("keeps distinct verified details with their own citations and discards inve
       const prompt = JSON.parse(JSON.parse(String(init?.body)).messages[1].content);
       assert.equal(prompt.resolvedSubject, "Warren Buffett");
       return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({
-        answerable: true, chunkId: "c1", quote: biography.sections[0].text,
+        answerable: true, answer: "The biography describes his career.", chunkId: "c1", quote: biography.sections[0].text,
         details: [{ chunkId: "c2", quote: biography.sections[1].text }, { chunkId: "c2", quote: "The source never says this." }],
       }) } }] });
     });
     assert.equal(result.status, "answered");
+    assert.equal(result.answer, "The biography describes his career.");
     assert.deepEqual(result.details, [{ quote: biography.sections[1].text, citation: { kind: "pdf", title: biography.title, page: 2 } }]);
   } finally {
     if (oldKey === undefined) delete process.env.GROQ_API_KEY;
